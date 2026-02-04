@@ -1,23 +1,12 @@
 #!/bin/bash
 
-# =============================================================================
-# Oracle Solution for PostgreSQL to MongoDB Trading Platform Migration
-# =============================================================================
-
-# 1. Start the databases
 service postgresql start
 mongod --fork --logpath /var/log/mongod.log
 
-# 2. Wait for databases to be ready
 sleep 5
 
-# 3. Create and run the migration solution
 cat << 'MIGRATION_SCRIPT' > /tmp/migration_solution.py
 #!/usr/bin/env python3
-"""
-Enterprise Trading Platform Order Migration
-Migrates executed orders from PostgreSQL to MongoDB with complex denormalization.
-"""
 
 import psycopg2
 import psycopg2.extras
@@ -27,13 +16,11 @@ from decimal import Decimal
 import json
 
 def decimal_to_float(obj):
-    """Convert Decimal to float for JSON serialization."""
     if isinstance(obj, Decimal):
         return float(obj)
     raise TypeError(f"Object of type {type(obj)} is not JSON serializable")
 
 def format_timestamp(ts):
-    """Format timestamp to ISO 8601 with Z suffix."""
     if ts is None:
         return None
     if isinstance(ts, datetime):
@@ -41,7 +28,6 @@ def format_timestamp(ts):
     return None
 
 def format_date(d):
-    """Format date to YYYY-MM-DD string."""
     if d is None:
         return None
     if isinstance(d, date):
@@ -50,7 +36,6 @@ def format_date(d):
 
 class TradingMigration:
     def __init__(self):
-        # Connect to PostgreSQL
         self.pg_conn = psycopg2.connect(
             dbname="trading_platform",
             user="postgres",
@@ -59,12 +44,10 @@ class TradingMigration:
         )
         self.pg_conn.autocommit = True
         
-        # Connect to MongoDB
         self.mongo_client = MongoClient("mongodb://localhost:27017/")
         self.mongo_db = self.mongo_client.trading_analytics
         self.orders_collection = self.mongo_db.executed_orders
         
-        # Clear existing data for idempotency
         self.orders_collection.delete_many({})
         
         # Cache for lookups
@@ -77,40 +60,32 @@ class TradingMigration:
         self.order_ref_cache = {}  # order_id -> order_reference
         
     def load_caches(self):
-        """Pre-load lookup data into caches."""
         cur = self.pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
         
-        # Load regions
         cur.execute("SELECT * FROM regions")
         for row in cur.fetchall():
             self.region_cache[row['region_id']] = dict(row)
         
-        # Load client tiers
         cur.execute("SELECT * FROM client_tiers")
         for row in cur.fetchall():
             self.tier_cache[row['tier_id']] = dict(row)
         
-        # Load asset classes
         cur.execute("SELECT * FROM asset_classes")
         for row in cur.fetchall():
             self.asset_class_cache[row['asset_class_id']] = dict(row)
         
-        # Load clients
         cur.execute("SELECT * FROM clients")
         for row in cur.fetchall():
             self.client_cache[row['client_id']] = dict(row)
         
-        # Load trading accounts
         cur.execute("SELECT * FROM trading_accounts")
         for row in cur.fetchall():
             self.account_cache[row['account_id']] = dict(row)
         
-        # Load instruments
         cur.execute("SELECT * FROM instruments")
         for row in cur.fetchall():
             self.instrument_cache[row['instrument_id']] = dict(row)
         
-        # Load order references for parent lookup
         cur.execute("SELECT order_id, order_reference FROM orders")
         for row in cur.fetchall():
             self.order_ref_cache[row['order_id']] = row['order_reference']
@@ -118,13 +93,6 @@ class TradingMigration:
         cur.close()
     
     def get_qualifying_orders(self):
-        """
-        Get orders that qualify for migration:
-        1. Status is 'filled', 'partially_filled', or ('cancelled' with filled_quantity > 0)
-        2. compliance_status != 'rejected' (or is NULL)
-        3. Client is not closed (if client exists)
-        4. _legacy_migrated = false
-        """
         cur = self.pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
 
         query = """
@@ -148,7 +116,6 @@ class TradingMigration:
         return orders
     
     def get_executions(self, order_id):
-        """Get all non-busted executions for an order."""
         cur = self.pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
         cur.execute("""
             SELECT * FROM executions 
@@ -160,7 +127,6 @@ class TradingMigration:
         return executions
     
     def get_compliance_alerts(self, order_id):
-        """Get compliance alerts for an order."""
         cur = self.pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
         cur.execute("""
             SELECT alert_type, severity, description, resolution_status, resolved_at
@@ -172,7 +138,6 @@ class TradingMigration:
         return alerts
     
     def build_client_object(self, client_id):
-        """Build the denormalized client object."""
         client = self.client_cache.get(client_id, {})
         tier = self.tier_cache.get(client.get('tier_id'), {})
         region = self.region_cache.get(client.get('region_id'), {})
@@ -197,7 +162,6 @@ class TradingMigration:
         }
     
     def build_account_object(self, account_id):
-        """Build the denormalized account object."""
         account = self.account_cache.get(account_id, {})
         
         return {
@@ -208,7 +172,6 @@ class TradingMigration:
         }
     
     def build_instrument_object(self, instrument_id):
-        """Build the denormalized instrument object."""
         instrument = self.instrument_cache.get(instrument_id, {})
         asset_class = self.asset_class_cache.get(instrument.get('asset_class_id'), {})
         
@@ -228,12 +191,6 @@ class TradingMigration:
         }
     
     def calculate_gross_value(self, order, instrument):
-        """
-        Calculate gross value based on instrument type:
-        - Standard: filled_quantity * avg_fill_price
-        - Options: filled_quantity * avg_fill_price * contract_size
-        - Futures: filled_quantity * avg_fill_price * contract_size
-        """
         filled_qty = float(order.get('filled_quantity', 0))
         avg_price = float(order.get('avg_fill_price', 0))
         
@@ -249,11 +206,6 @@ class TradingMigration:
             return filled_qty * avg_price
     
     def calculate_net_value(self, order, gross_value):
-        """
-        Calculate net value:
-        - Buy orders: gross + commission + fees + taxes
-        - Sell orders: gross - commission - fees - taxes
-        """
         commission = float(order.get('commission_amount', 0) or 0)
         fees = float(order.get('fee_amount', 0) or 0)
         taxes = float(order.get('tax_amount', 0) or 0)
@@ -266,7 +218,6 @@ class TradingMigration:
             return gross_value - commission - fees - taxes
     
     def build_execution_summary(self, order_id):
-        """Build execution summary with aggregated data."""
         executions = self.get_executions(order_id)
         
         if not executions:
@@ -305,7 +256,6 @@ class TradingMigration:
         }
     
     def build_compliance_object(self, order):
-        """Build compliance object with alerts."""
         alerts = self.get_compliance_alerts(order.get('order_id'))
         
         alert_list = []
@@ -326,7 +276,6 @@ class TradingMigration:
         }
     
     def build_metadata(self, order):
-        """Build metadata object merging original metadata with migration info."""
         metadata = {
             "migrated_at": datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%S.000Z'),
             "source_system": "trading_platform"
@@ -340,27 +289,22 @@ class TradingMigration:
         return metadata
     
     def transform_order(self, order):
-        """Transform a single order into the target MongoDB document format."""
         account = self.account_cache.get(order.get('account_id'), {})
         client_id = account.get('client_id')
         instrument = self.instrument_cache.get(order.get('instrument_id'), {})
         
-        # Calculate financial values
         gross_value = self.calculate_gross_value(order, instrument)
         net_value = self.calculate_net_value(order, gross_value)
         exchange_rate = float(order.get('exchange_rate_to_usd', 1) or 1)
         net_value_usd = round(net_value * exchange_rate, 2)
         
-        # Calculate fill rate
         ordered_qty = float(order.get('quantity', 0))
         filled_qty = float(order.get('filled_quantity', 0))
         fill_rate = round(filled_qty / ordered_qty, 4) if ordered_qty > 0 else 0.0
         
-        # Get parent order reference
         parent_order_id = order.get('parent_order_id')
         parent_order_reference = self.order_ref_cache.get(parent_order_id) if parent_order_id else None
         
-        # Parse execution_instructions JSON if it's a string
         exec_instructions = order.get('execution_instructions')
         if isinstance(exec_instructions, str):
             try:
@@ -429,7 +373,6 @@ class TradingMigration:
             "metadata": self.build_metadata(order)
         }
 
-        # Make missing client/account visible instead of silently dropping upstream
         if not account:
             document["metadata"]["migration_warnings"] = document["metadata"].get("migration_warnings", [])
             document["metadata"]["migration_warnings"].append("missing_trading_account_row")
@@ -440,20 +383,16 @@ class TradingMigration:
         return document
 
     def run_migration(self):
-        """Execute the full migration."""
         print("Starting Trading Platform Order Migration...")
         print("=" * 60)
         
-        # Load lookup caches
         print("Loading lookup tables...")
         self.load_caches()
         
-        # Get qualifying orders
         print("Fetching qualifying orders...")
         orders = self.get_qualifying_orders()
         print(f"Found {len(orders)} orders to migrate")
         
-        # Transform and insert
         migrated_count = 0
         for order in orders:
             try:
@@ -467,14 +406,12 @@ class TradingMigration:
         print("=" * 60)
         print(f"Migration complete. {migrated_count} orders migrated.")
         
-        # Verification summary
         final_count = self.orders_collection.count_documents({})
         print(f"Final document count in MongoDB: {final_count}")
         
         return migrated_count
     
     def close(self):
-        """Close database connections."""
         self.pg_conn.close()
         self.mongo_client.close()
 
@@ -487,7 +424,6 @@ if __name__ == "__main__":
         migration.close()
 MIGRATION_SCRIPT
 
-# Run the migration
 python3 /tmp/migration_solution.py
 
 echo "Solution execution completed."

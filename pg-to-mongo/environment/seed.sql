@@ -3,7 +3,7 @@ CREATE TABLE regions (
     region_code VARCHAR(10) UNIQUE NOT NULL,
     region_name VARCHAR(100),
     parent_region_id INT REFERENCES regions(region_id),
-    tax_rate DECIMAL(6,5),  -- Some NULL due to legacy import issues
+    tax_rate DECIMAL(6,5), 
     currency_code CHAR(3) DEFAULT 'USD',
     timezone VARCHAR(50),
     is_active BOOLEAN DEFAULT true
@@ -12,7 +12,7 @@ CREATE TABLE client_tiers (
     tier_id SERIAL PRIMARY KEY,
     tier_code VARCHAR(20) UNIQUE NOT NULL,
     tier_name VARCHAR(50) NOT NULL,
-    base_commission_rate DECIMAL(6,5) NOT NULL,  -- e.g., 0.00150 = 0.15%
+    base_commission_rate DECIMAL(6,5) NOT NULL,   
     volume_discount_threshold DECIMAL(15,2),
     volume_discount_rate DECIMAL(6,5),
     priority_level INT DEFAULT 0
@@ -20,22 +20,22 @@ CREATE TABLE client_tiers (
 CREATE TABLE clients (
     client_id SERIAL PRIMARY KEY,
     client_code VARCHAR(20) UNIQUE NOT NULL,
-    legacy_id VARCHAR(30),  -- Old system ID (formats vary: "CLI-001", "2019-ABC", "LEGACY_12345")
-    client_type VARCHAR(20) NOT NULL,  -- institutional, retail, market_maker, proprietary
+    legacy_id VARCHAR(30),  
+    client_type VARCHAR(20) NOT NULL,  
     legal_name VARCHAR(200) NOT NULL,
     trading_name VARCHAR(200),
     email VARCHAR(255),
     tier_id INT REFERENCES client_tiers(tier_id),
     region_id INT REFERENCES regions(region_id),
-    account_status VARCHAR(20) DEFAULT 'active',  -- active, suspended, closed, pending_review, restricted
-    risk_rating VARCHAR(10),  -- AAA, AA, A, BBB, BB, B, CCC, NR (not rated)
+    account_status VARCHAR(20) DEFAULT 'active',  
+    risk_rating VARCHAR(10),  
     credit_limit DECIMAL(15,2),
-    margin_requirement DECIMAL(5,4),  -- e.g., 0.1000 = 10%
-    settlement_days INT DEFAULT 2,  -- T+2 standard
+    margin_requirement DECIMAL(5,4), 
+    settlement_days INT DEFAULT 2,  
     kyc_verified BOOLEAN DEFAULT false,
     kyc_expiry_date DATE,
     tax_id VARCHAR(50),
-    lei_code VARCHAR(20),  -- Legal Entity Identifier
+    lei_code VARCHAR(20),  
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     closed_at TIMESTAMP,
@@ -45,7 +45,7 @@ CREATE TABLE clients (
 CREATE TABLE client_contacts (
     contact_id SERIAL PRIMARY KEY,
     client_id INT NOT NULL REFERENCES clients(client_id),
-    contact_type VARCHAR(30) NOT NULL,  -- primary, billing, compliance, trading, operations
+    contact_type VARCHAR(30) NOT NULL,  
     first_name VARCHAR(100),
     last_name VARCHAR(100),
     email VARCHAR(255),
@@ -58,17 +58,17 @@ CREATE TABLE asset_classes (
     asset_class_code VARCHAR(10) UNIQUE NOT NULL,
     asset_class_name VARCHAR(50) NOT NULL,
     parent_class_id INT REFERENCES asset_classes(asset_class_id),
-    risk_weight DECIMAL(5,4),  -- For capital calculations
+    risk_weight DECIMAL(5,4),  
     margin_multiplier DECIMAL(5,4) DEFAULT 1.0000
 );
 CREATE TABLE instruments (
     instrument_id SERIAL PRIMARY KEY,
     symbol VARCHAR(20) NOT NULL,
-    isin VARCHAR(12),  -- International Securities Identification Number
-    cusip VARCHAR(9),  -- North American securities
-    sedol VARCHAR(7),  -- UK/Irish securities
+    isin VARCHAR(12),  
+    cusip VARCHAR(9), 
+    sedol VARCHAR(7),  
     instrument_name VARCHAR(200) NOT NULL,
-    instrument_type VARCHAR(30) NOT NULL,  -- equity, bond, option, future, forex, crypto, etf, mutual_fund
+    instrument_type VARCHAR(30) NOT NULL,  
     asset_class_id INT REFERENCES asset_classes(asset_class_id),
     currency_code CHAR(3) NOT NULL,
     exchange_code VARCHAR(10),
@@ -78,9 +78,9 @@ CREATE TABLE instruments (
     is_tradeable BOOLEAN DEFAULT true,
     lot_size INT DEFAULT 1,
     tick_size DECIMAL(10,6),
-    contract_size DECIMAL(15,4) DEFAULT 1,  -- For derivatives
-    expiry_date DATE,  -- For derivatives
-    underlying_instrument_id INT REFERENCES instruments(instrument_id),  -- For derivatives
+    contract_size DECIMAL(15,4) DEFAULT 1,  
+    expiry_date DATE, 
+    underlying_instrument_id INT REFERENCES instruments(instrument_id),  
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     delisted_at TIMESTAMP
 );
@@ -93,19 +93,19 @@ CREATE TABLE market_data (
     low_price DECIMAL(18,6),
     close_price DECIMAL(18,6),
     volume BIGINT,
-    vwap DECIMAL(18,6),  -- Volume Weighted Average Price
+    vwap DECIMAL(18,6), 
     UNIQUE(instrument_id, price_date)
 );
 CREATE TABLE trading_accounts (
     account_id SERIAL PRIMARY KEY,
     account_number VARCHAR(20) UNIQUE NOT NULL,
     client_id INT NOT NULL REFERENCES clients(client_id),
-    account_type VARCHAR(30) NOT NULL,  -- cash, margin, ira, corporate, omnibus
+    account_type VARCHAR(30) NOT NULL,  
     account_name VARCHAR(100),
     currency_code CHAR(3) NOT NULL DEFAULT 'USD',
     status VARCHAR(20) DEFAULT 'active',
     margin_enabled BOOLEAN DEFAULT false,
-    options_level INT,  -- 0-4, NULL if not approved
+    options_level INT,  
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     closed_at TIMESTAMP
 );
@@ -115,41 +115,41 @@ CREATE TABLE exchange_rates (
     to_currency CHAR(3) NOT NULL,
     rate_date DATE NOT NULL,
     rate DECIMAL(18,10) NOT NULL,
-    source VARCHAR(30),  -- reuters, bloomberg, ecb, internal
+    source VARCHAR(30), 
     UNIQUE(from_currency, to_currency, rate_date)
 );
 CREATE TABLE orders (
     order_id SERIAL PRIMARY KEY,
     order_reference VARCHAR(30) UNIQUE NOT NULL,
-    external_order_id VARCHAR(50),  -- Client's order reference
+    external_order_id VARCHAR(50),  
     account_id INT NOT NULL REFERENCES trading_accounts(account_id),
     instrument_id INT NOT NULL REFERENCES instruments(instrument_id),
-    order_type VARCHAR(20) NOT NULL,  -- market, limit, stop, stop_limit, trailing_stop, iceberg, twap, vwap
-    side VARCHAR(10) NOT NULL,  -- buy, sell, short_sell, buy_to_cover
+    order_type VARCHAR(20) NOT NULL,
+    side VARCHAR(10) NOT NULL,  
     quantity DECIMAL(18,6) NOT NULL,
     filled_quantity DECIMAL(18,6) DEFAULT 0,
     remaining_quantity DECIMAL(18,6),
-    limit_price DECIMAL(18,6),  -- For limit orders
-    stop_price DECIMAL(18,6),   -- For stop orders
+    limit_price DECIMAL(18,6),  
+    stop_price DECIMAL(18,6),
     avg_fill_price DECIMAL(18,6),
-    order_status VARCHAR(20) NOT NULL,  -- new, partially_filled, filled, cancelled, rejected, expired, pending_cancel, suspended
-    time_in_force VARCHAR(10) NOT NULL,  -- day, gtc, ioc, fok, gtd, at_open, at_close
-    expire_date DATE,  -- For GTD orders
-    execution_instructions JSONB,  -- Special handling instructions
+    order_status VARCHAR(20) NOT NULL,  
+    time_in_force VARCHAR(10) NOT NULL,  
+    expire_date DATE,  
+    execution_instructions JSONB,  
     settlement_date DATE,
     commission_amount DECIMAL(12,4),
-    fee_amount DECIMAL(12,4),  -- Exchange fees, regulatory fees
+    fee_amount DECIMAL(12,4),  
     tax_amount DECIMAL(12,4),
-    net_amount DECIMAL(18,4),  -- Total cost/proceeds after all fees
+    net_amount DECIMAL(18,4),  
     currency_code CHAR(3) NOT NULL,
     exchange_rate_to_usd DECIMAL(18,10),
-    routed_to VARCHAR(50),  -- Execution venue
-    algo_strategy VARCHAR(30),  -- For algorithmic orders
-    parent_order_id INT REFERENCES orders(order_id),  -- For child orders
-    order_source VARCHAR(30),  -- api, fix, web, mobile, phone, dma
+    routed_to VARCHAR(50),  
+    algo_strategy VARCHAR(30),  
+    parent_order_id INT REFERENCES orders(order_id),
+    order_source VARCHAR(30),  
     trader_id VARCHAR(50),
-    approved_by VARCHAR(50),  -- For large orders requiring approval
-    compliance_status VARCHAR(20),  -- pending, approved, flagged, rejected
+    approved_by VARCHAR(50),  
+    compliance_status VARCHAR(20),  
     compliance_notes TEXT,
     error_code VARCHAR(20),
     error_message TEXT,
@@ -157,7 +157,7 @@ CREATE TABLE orders (
     acknowledged_at TIMESTAMP,
     first_fill_at TIMESTAMP,
     last_fill_at TIMESTAMP,
-    completed_at TIMESTAMP,  -- Filled, cancelled, or expired
+    completed_at TIMESTAMP, 
     cancelled_at TIMESTAMP,
     cancel_reason TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -171,23 +171,23 @@ CREATE TABLE executions (
     execution_reference VARCHAR(30) UNIQUE NOT NULL,
     order_id INT NOT NULL REFERENCES orders(order_id),
     instrument_id INT NOT NULL REFERENCES instruments(instrument_id),
-    execution_type VARCHAR(20) NOT NULL,  -- fill, partial_fill, bust, correction
+    execution_type VARCHAR(20) NOT NULL, 
     quantity DECIMAL(18,6) NOT NULL,
     price DECIMAL(18,6) NOT NULL,
-    gross_amount DECIMAL(18,4) NOT NULL,  -- quantity * price
+    gross_amount DECIMAL(18,4) NOT NULL, 
     commission DECIMAL(12,4) DEFAULT 0,
     exchange_fee DECIMAL(12,4) DEFAULT 0,
     regulatory_fee DECIMAL(12,4) DEFAULT 0,
-    net_amount DECIMAL(18,4),  -- After fees
+    net_amount DECIMAL(18,4),  
     counterparty VARCHAR(50),
-    execution_venue VARCHAR(30),  -- NYSE, NASDAQ, BATS, internal, otc
-    liquidity_indicator CHAR(1),  -- A=Added, R=Removed, O=Other
+    execution_venue VARCHAR(30),  
+    liquidity_indicator CHAR(1),  
     executed_at TIMESTAMP NOT NULL,
     settled BOOLEAN DEFAULT false,
     settlement_date DATE,
     settlement_amount DECIMAL(18,4),
     settlement_currency CHAR(3),
-    busted_execution_id INT REFERENCES executions(execution_id),  -- Reference to busted trade
+    busted_execution_id INT REFERENCES executions(execution_id),  
     correction_of_execution_id INT REFERENCES executions(execution_id),
     reported_to_regulator BOOLEAN DEFAULT false,
     regulator_report_id VARCHAR(50),
@@ -198,26 +198,26 @@ CREATE TABLE fee_schedules (
     fee_id SERIAL PRIMARY KEY,
     fee_code VARCHAR(20) NOT NULL,
     fee_name VARCHAR(100),
-    fee_type VARCHAR(30) NOT NULL,  -- commission, exchange, regulatory, clearing, custody
-    calculation_method VARCHAR(20) NOT NULL,  -- percentage, per_share, flat, tiered
+    fee_type VARCHAR(30) NOT NULL, 
+    calculation_method VARCHAR(20) NOT NULL,  
     base_rate DECIMAL(12,6),
     min_amount DECIMAL(12,4),
     max_amount DECIMAL(12,4),
-    tier_id INT REFERENCES client_tiers(tier_id),  -- NULL means applies to all
-    instrument_type VARCHAR(30),  -- NULL means applies to all
+    tier_id INT REFERENCES client_tiers(tier_id),  
+    instrument_type VARCHAR(30),
     effective_from DATE NOT NULL,
     effective_until DATE,
     UNIQUE(fee_code, tier_id, instrument_type, effective_from)
 );
 CREATE TABLE compliance_alerts (
     alert_id SERIAL PRIMARY KEY,
-    alert_type VARCHAR(50) NOT NULL,  -- wash_sale, pattern_day_trader, large_order, restricted_security, etc.
-    severity VARCHAR(20) NOT NULL,  -- info, warning, critical, block
+    alert_type VARCHAR(50) NOT NULL,
+    severity VARCHAR(20) NOT NULL,  
     order_id INT REFERENCES orders(order_id),
     client_id INT REFERENCES clients(client_id),
     account_id INT REFERENCES trading_accounts(account_id),
     description TEXT,
-    resolution_status VARCHAR(20) DEFAULT 'open',  -- open, investigating, resolved, escalated, false_positive
+    resolution_status VARCHAR(20) DEFAULT 'open',
     resolved_by VARCHAR(100),
     resolved_at TIMESTAMP,
     resolution_notes TEXT,
