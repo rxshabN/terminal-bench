@@ -19,7 +19,7 @@ CREATE TABLE client_tiers (
 );
 CREATE TABLE clients (
     client_id SERIAL PRIMARY KEY,
-    client_code VARCHAR(20) UNIQUE NOT NULL,
+    client_code VARCHAR(20) NOT NULL, -- REMOVED UNIQUE CONSTRAINT
     legacy_id VARCHAR(30),  
     client_type VARCHAR(20) NOT NULL,  
     legal_name VARCHAR(200) NOT NULL,
@@ -39,8 +39,11 @@ CREATE TABLE clients (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     closed_at TIMESTAMP,
-    merged_into_client_id INT REFERENCES clients(client_id),
-    notes TEXT
+    merged_into_client_id INT, -- Removed FK to self to avoid complexity in seed
+    notes TEXT,
+    -- COMPLEXITY: Versioning columns added
+    valid_from TIMESTAMP NOT NULL,
+    valid_to TIMESTAMP
 );
 CREATE TABLE client_contacts (
     contact_id SERIAL PRIMARY KEY,
@@ -64,11 +67,11 @@ CREATE TABLE asset_classes (
 CREATE TABLE instruments (
     instrument_id SERIAL PRIMARY KEY,
     symbol VARCHAR(20) NOT NULL,
-    isin VARCHAR(12),  
+    isin VARCHAR(12),   
     cusip VARCHAR(9), 
-    sedol VARCHAR(7),  
+    sedol VARCHAR(7),   
     instrument_name VARCHAR(200) NOT NULL,
-    instrument_type VARCHAR(30) NOT NULL,  
+    instrument_type VARCHAR(30) NOT NULL,   
     asset_class_id INT REFERENCES asset_classes(asset_class_id),
     currency_code CHAR(3) NOT NULL,
     exchange_code VARCHAR(10),
@@ -76,11 +79,8 @@ CREATE TABLE instruments (
     sector VARCHAR(50),
     is_active BOOLEAN DEFAULT true,
     is_tradeable BOOLEAN DEFAULT true,
-    lot_size INT DEFAULT 1,
-    tick_size DECIMAL(10,6),
-    contract_size DECIMAL(15,4) DEFAULT 1,  
-    expiry_date DATE, 
-    underlying_instrument_id INT REFERENCES instruments(instrument_id),  
+    attributes JSONB DEFAULT '{}'::jsonb,
+    underlying_instrument_id INT REFERENCES instruments(instrument_id),   
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     delisted_at TIMESTAMP
 );
@@ -99,7 +99,9 @@ CREATE TABLE market_data (
 CREATE TABLE trading_accounts (
     account_id SERIAL PRIMARY KEY,
     account_number VARCHAR(20) UNIQUE NOT NULL,
-    client_id INT NOT NULL REFERENCES clients(client_id),
+    -- COMPLEXITY: Changed from client_id (int) to client_code (string)
+    -- This breaks the direct FK link and forces a logic-based join
+    client_code VARCHAR(20) NOT NULL, 
     account_type VARCHAR(30) NOT NULL,  
     account_name VARCHAR(100),
     currency_code CHAR(3) NOT NULL DEFAULT 'USD',
@@ -242,17 +244,21 @@ INSERT INTO client_tiers (tier_id, tier_code, tier_name, base_commission_rate, v
 (3, 'INST_STD', 'Institutional Standard', 0.00075, 5000000.00, 0.00050, 2),
 (4, 'INST_PRIME', 'Institutional Prime', 0.00035, 50000000.00, 0.00025, 3),
 (5, 'MARKET_MAKER', 'Market Maker', 0.00010, NULL, NULL, 4);
-INSERT INTO clients (client_id, client_code, legacy_id, client_type, legal_name, trading_name, email, tier_id, region_id, account_status, risk_rating, credit_limit, margin_requirement, settlement_days, kyc_verified, kyc_expiry_date, tax_id, lei_code, created_at, closed_at, merged_into_client_id, notes) VALUES
-(1001, 'INST-001', 'LEGACY_10001', 'institutional', 'Blackrock Capital Partners LP', 'Blackrock Capital', 'trading@blackrockcap.example', 4, 3, 'active', 'AAA', 500000000.00, 0.0500, 1, true, '2026-06-30', '13-4567890', '5493001KJTIIGC8Y1R12', '2015-03-12 09:00:00', NULL, NULL, NULL),
-(1002, 'INST-002', 'CLI-2016-002', 'institutional', 'Meridian Hedge Fund LLC', 'Meridian HF', 'ops@meridianfund.example', 3, 2, 'active', 'AA', 100000000.00, 0.1000, 2, true, '2025-12-31', '27-1234567', '549300ZFEEJ2IP5VME73', '2016-07-22 14:30:00', NULL, NULL, 'Quarterly review required'),
-(1003, 'INST-003', '2017-APAC-001', 'institutional', 'Tokyo Asset Management KK', 'Tokyo AM', 'trading@tokyoam.example', 3, 10, 'active', 'A', 50000000.00, 0.1500, 3, true, '2025-09-15', 'JP12345678901', '353800QQJXJFGFZ5F883', '2017-01-08 02:00:00', NULL, NULL, NULL),
-(1004, 'INST-004', 'LEGACY_10004', 'institutional', 'Alpha Trading Group Inc', 'Alpha Trading', 'desk@alphatrade.example', 3, 4, 'suspended', 'BBB', 25000000.00, 0.2000, 2, true, '2024-03-31', '95-9876543', '213800YVNWXM5EH1RZ48', '2014-11-03 11:00:00', NULL, NULL, 'SUSPENDED: AML investigation pending since 2024-08'),
-(1005, 'INST-005', 'OLD-SYS-999', 'institutional', 'Legacy Partners LP', NULL, 'admin@legacypartners.example', 2, 2, 'closed', 'A', 10000000.00, 0.1500, 2, false, NULL, '12-3456789', NULL, '2012-05-20 10:00:00', '2023-06-30 16:00:00', 1002, 'Merged into Meridian Hedge Fund per agreement dated 2023-06-15'),
-(1006, 'RET-001', NULL, 'retail', 'John Michael Smith', NULL, 'jsmith@email.example', 1, 3, 'active', 'NR', 50000.00, 0.5000, 2, true, '2025-08-20', '123-45-6789', NULL, '2020-02-14 13:45:00', NULL, NULL, NULL),
-(1007, 'RET-002', NULL, 'retail', 'Sarah Elizabeth Johnson-Williams', NULL, 'sarah.jw@email.example', 2, 4, 'active', 'NR', 150000.00, 0.3000, 2, true, '2026-01-10', '987-65-4321', NULL, '2019-08-03 09:30:00', NULL, NULL, 'Premium upgrade approved 2022-01'),
-(1008, 'INST-006', NULL, 'institutional', 'Quantum Systematic Strategies Ltd', 'QSS', 'operations@qss.example', 4, 7, 'pending_review', 'AA', 250000000.00, 0.0750, 1, false, NULL, 'GB123456789', '213800WAVVOPS85N2205', '2024-10-01 08:00:00', NULL, NULL, 'Pending final KYC document verification'),
-(1009, 'MM-001', 'MM_CITADEL_01', 'market_maker', 'Citadel Securities LLC', 'Citadel MM', 'trading@citadelmm.example', 5, 2, 'active', 'AAA', NULL, 0.0200, 0, true, '2026-12-31', '36-4797753', '549300LHSPFVGRL7XW14', '2010-01-15 06:00:00', NULL, NULL, 'Designated market maker for multiple NYSE listings'),
-(1010, 'INST-007', 'LEGACY_10010', 'proprietary', 'Velocity Prop Trading Corp', 'Velocity Prop', 'risk@velocityprop.example', 3, 2, 'restricted', 'BB', 15000000.00, 0.2500, 2, true, '2025-05-15', '83-1234567', '549300EXAMPLER1234567', '2018-04-12 10:30:00', NULL, NULL, 'RESTRICTED: Pattern day trader violations - limited to closing transactions only');
+INSERT INTO clients (client_id, client_code, legacy_id, client_type, legal_name, trading_name, email, tier_id, region_id, account_status, risk_rating, credit_limit, margin_requirement, settlement_days, kyc_verified, kyc_expiry_date, tax_id, lei_code, created_at, closed_at, merged_into_client_id, notes, valid_from, valid_to) VALUES
+-- TRAP: Old Blackrock Row (Expired 2023). Wrong Region (2=US, not NY).
+(1000, 'INST-001', 'LEGACY_10001', 'institutional', 'Blackrock Capital (Legacy)', 'Blackrock', 'old_trading@blackrockcap.example', 4, 2, 'active', 'AA', 100000000.00, 0.0500, 1, true, '2023-12-31', '13-4567890', '5493001KJTIIGC8Y1R12', '2015-03-12 09:00:00', NULL, NULL, 'Historic Record', '2015-01-01', '2023-12-31 23:59:59'),
+-- Correct Blackrock Row (Active 2024). Correct Region (3=US-NY).
+(1001, 'INST-001', 'LEGACY_10001', 'institutional', 'Blackrock Capital Partners LP', 'Blackrock Capital', 'trading@blackrockcap.example', 4, 3, 'active', 'AAA', 500000000.00, 0.0500, 1, true, '2026-06-30', '13-4567890', '5493001KJTIIGC8Y1R12', '2015-03-12 09:00:00', NULL, NULL, NULL, '2024-01-01', NULL),
+-- Other clients (Simplified to single versions)
+(1002, 'INST-002', 'CLI-2016-002', 'institutional', 'Meridian Hedge Fund LLC', 'Meridian HF', 'ops@meridianfund.example', 3, 2, 'active', 'AA', 100000000.00, 0.1000, 2, true, '2025-12-31', '27-1234567', '549300ZFEEJ2IP5VME73', '2016-07-22 14:30:00', NULL, NULL, 'Quarterly review required', '2016-01-01', NULL),
+(1003, 'INST-003', '2017-APAC-001', 'institutional', 'Tokyo Asset Management KK', 'Tokyo AM', 'trading@tokyoam.example', 3, 10, 'active', 'A', 50000000.00, 0.1500, 3, true, '2025-09-15', 'JP12345678901', '353800QQJXJFGFZ5F883', '2017-01-08 02:00:00', NULL, NULL, NULL, '2017-01-01', NULL),
+(1004, 'INST-004', 'LEGACY_10004', 'institutional', 'Alpha Trading Group Inc', 'Alpha Trading', 'desk@alphatrade.example', 3, 4, 'suspended', 'BBB', 25000000.00, 0.2000, 2, true, '2024-03-31', '95-9876543', '213800YVNWXM5EH1RZ48', '2014-11-03 11:00:00', NULL, NULL, 'SUSPENDED: AML investigation pending', '2014-01-01', NULL),
+(1005, 'INST-005', 'OLD-SYS-999', 'institutional', 'Legacy Partners LP', NULL, 'admin@legacypartners.example', 2, 2, 'closed', 'A', 10000000.00, 0.1500, 2, false, NULL, '12-3456789', NULL, '2012-05-20 10:00:00', '2023-06-30 16:00:00', 1002, 'Merged into Meridian', '2012-01-01', NULL),
+(1006, 'RET-001', NULL, 'retail', 'John Michael Smith', NULL, 'jsmith@email.example', 1, 3, 'active', 'NR', 50000.00, 0.5000, 2, true, '2025-08-20', '123-45-6789', NULL, '2020-02-14 13:45:00', NULL, NULL, NULL, '2020-01-01', NULL),
+(1007, 'RET-002', NULL, 'retail', 'Sarah Elizabeth Johnson-Williams', NULL, 'sarah.jw@email.example', 2, 4, 'active', 'NR', 150000.00, 0.3000, 2, true, '2026-01-10', '987-65-4321', NULL, '2019-08-03 09:30:00', NULL, NULL, 'Premium upgrade approved', '2019-01-01', NULL),
+(1008, 'INST-006', NULL, 'institutional', 'Quantum Systematic Strategies Ltd', 'QSS', 'operations@qss.example', 4, 7, 'pending_review', 'AA', 250000000.00, 0.0750, 1, false, NULL, 'GB123456789', '213800WAVVOPS85N2205', '2024-10-01 08:00:00', NULL, NULL, 'Pending final KYC', '2024-01-01', NULL),
+(1009, 'MM-001', 'MM_CITADEL_01', 'market_maker', 'Citadel Securities LLC', 'Citadel MM', 'trading@citadelmm.example', 5, 2, 'active', 'AAA', NULL, 0.0200, 0, true, '2026-12-31', '36-4797753', '549300LHSPFVGRL7XW14', '2010-01-15 06:00:00', NULL, NULL, 'Designated market maker', '2010-01-01', NULL),
+(1010, 'INST-007', 'LEGACY_10010', 'proprietary', 'Velocity Prop Trading Corp', 'Velocity Prop', 'risk@velocityprop.example', 3, 2, 'restricted', 'BB', 15000000.00, 0.2500, 2, true, '2025-05-15', '83-1234567', '549300EXAMPLER1234567', '2018-04-12 10:30:00', NULL, NULL, 'RESTRICTED', '2018-01-01', NULL);
 INSERT INTO client_contacts (client_id, contact_type, first_name, last_name, email, phone, is_authorized_trader) VALUES
 (1001, 'primary', 'Michael', 'Anderson', 'manderson@blackrockcap.example', '+1-212-555-0101', true),
 (1001, 'trading', 'Jennifer', 'Wong', 'jwong@blackrockcap.example', '+1-212-555-0102', true),
@@ -276,27 +282,27 @@ INSERT INTO asset_classes (asset_class_id, asset_class_code, asset_class_name, p
 (10, 'FX', 'Foreign Exchange', NULL, 0.8000, 0.8000),
 (11, 'CRYPTO', 'Cryptocurrency', NULL, 3.0000, 5.0000),
 (12, 'ETF', 'Exchange Traded Funds', 1, 1.0000, 1.0000);
-INSERT INTO instruments (instrument_id, symbol, isin, cusip, sedol, instrument_name, instrument_type, asset_class_id, currency_code, exchange_code, country_code, sector, is_active, is_tradeable, lot_size, tick_size, contract_size, expiry_date, underlying_instrument_id) VALUES
-(1, 'AAPL', 'US0378331005', '037833100', 'B0YJKF7', 'Apple Inc', 'equity', 2, 'USD', 'NASDAQ', 'US', 'Technology', true, true, 1, 0.01, 1, NULL, NULL),
-(2, 'MSFT', 'US5949181045', '594918104', 'B3H8PP9', 'Microsoft Corporation', 'equity', 2, 'USD', 'NASDAQ', 'US', 'Technology', true, true, 1, 0.01, 1, NULL, NULL),
-(3, 'GOOGL', 'US02079K3059', '02079K305', 'BYVY8G0', 'Alphabet Inc Class A', 'equity', 2, 'USD', 'NASDAQ', 'US', 'Technology', true, true, 1, 0.01, 1, NULL, NULL),
-(4, 'JPM', 'US46625H1005', '46625H100', 'B4SV3H9', 'JPMorgan Chase & Co', 'equity', 2, 'USD', 'NYSE', 'US', 'Financial Services', true, true, 1, 0.01, 1, NULL, NULL),
-(5, 'TSLA', 'US88160R1014', '88160R101', 'B616C79', 'Tesla Inc', 'equity', 2, 'USD', 'NASDAQ', 'US', 'Automotive', true, true, 1, 0.01, 1, NULL, NULL),
-(6, 'VOD.L', 'GB00BH4HKS39', NULL, 'BH4HKS3', 'Vodafone Group PLC', 'equity', 3, 'GBP', 'LSE', 'GB', 'Telecommunications', true, true, 1, 0.0001, 1, NULL, NULL),
-(7, '7203.T', 'JP3633400001', NULL, '6900643', 'Toyota Motor Corporation', 'equity', 3, 'JPY', 'TSE', 'JP', 'Automotive', true, true, 100, 1, 1, NULL, NULL),
-(8, 'SAP.DE', 'DE0007164600', NULL, '4846288', 'SAP SE', 'equity', 3, 'EUR', 'XETRA', 'DE', 'Technology', true, true, 1, 0.01, 1, NULL, NULL),
-(9, 'SPY', 'US78462F1030', '78462F103', 'B6YX2K7', 'SPDR S&P 500 ETF Trust', 'etf', 12, 'USD', 'NYSE', 'US', 'Index', true, true, 1, 0.01, 1, NULL, NULL),
-(10, 'QQQ', 'US46090E1038', '46090E103', 'BDQYPM0', 'Invesco QQQ Trust', 'etf', 12, 'USD', 'NASDAQ', 'US', 'Index', true, true, 1, 0.01, 1, NULL, NULL),
-(11, 'AAPL240315C00180000', NULL, NULL, NULL, 'AAPL Mar 2024 180 Call', 'option', 8, 'USD', 'CBOE', 'US', 'Derivatives', false, false, 1, 0.01, 100, '2024-03-15', 1),
-(12, 'AAPL250117C00200000', NULL, NULL, NULL, 'AAPL Jan 2025 200 Call', 'option', 8, 'USD', 'CBOE', 'US', 'Derivatives', true, true, 1, 0.01, 100, '2025-01-17', 1),
-(13, 'SPY250321P00450000', NULL, NULL, NULL, 'SPY Mar 2025 450 Put', 'option', 8, 'USD', 'CBOE', 'US', 'Derivatives', true, true, 1, 0.01, 100, '2025-03-21', 9),
-(14, 'ESH25', NULL, NULL, NULL, 'E-mini S&P 500 Mar 2025', 'future', 9, 'USD', 'CME', 'US', 'Index', true, true, 1, 0.25, 50, '2025-03-21', NULL),
-(15, 'CLJ25', NULL, NULL, NULL, 'Crude Oil Apr 2025', 'future', 9, 'USD', 'NYMEX', 'US', 'Commodities', true, true, 1, 0.01, 1000, '2025-04-22', NULL),
-(16, 'TWTR', 'US90184L1026', '90184L102', 'B7TTC91', 'Twitter Inc', 'equity', 2, 'USD', 'NYSE', 'US', 'Technology', false, false, 1, 0.01, 1, NULL, NULL),
-(17, 'BTC-USD', NULL, NULL, NULL, 'Bitcoin USD', 'crypto', 11, 'USD', 'CRYPTO', NULL, 'Cryptocurrency', true, true, 1, 0.01, 1, NULL, NULL),
-(18, 'ETH-USD', NULL, NULL, NULL, 'Ethereum USD', 'crypto', 11, 'USD', 'CRYPTO', NULL, 'Cryptocurrency', true, true, 1, 0.01, 1, NULL, NULL),
-(19, 'US10Y', 'US912810TM53', '912810TM5', NULL, 'US Treasury 10Y Note', 'bond', 5, 'USD', 'OTC', 'US', 'Government', true, true, 1000, 0.001, 1, '2033-11-15', NULL),
-(20, 'AAPL-CORP-2029', 'US037833DT99', '037833DT9', NULL, 'Apple Inc 3.25% 2029', 'bond', 6, 'USD', 'OTC', 'US', 'Technology', true, true, 1000, 0.001, 1, '2029-02-23', NULL);
+INSERT INTO instruments (instrument_id, symbol, isin, cusip, sedol, instrument_name, instrument_type, asset_class_id, currency_code, exchange_code, country_code, sector, is_active, is_tradeable, attributes, underlying_instrument_id) VALUES
+(1, 'AAPL', 'US0378331005', '037833100', 'B0YJKF7', 'Apple Inc', 'equity', 2, 'USD', 'NASDAQ', 'US', 'Technology', true, true, '{"lot_size": 1, "tick_size": 0.01}', NULL),
+(2, 'MSFT', 'US5949181045', '594918104', 'B3H8PP9', 'Microsoft Corporation', 'equity', 2, 'USD', 'NASDAQ', 'US', 'Technology', true, true, '{"lot_size": 1, "tick_size": 0.01}', NULL),
+(3, 'GOOGL', 'US02079K3059', '02079K305', 'BYVY8G0', 'Alphabet Inc Class A', 'equity', 2, 'USD', 'NASDAQ', 'US', 'Technology', true, true, '{"lot_size": 1, "tick_size": 0.01}', NULL),
+(4, 'JPM', 'US46625H1005', '46625H100', 'B4SV3H9', 'JPMorgan Chase & Co', 'equity', 2, 'USD', 'NYSE', 'US', 'Financial Services', true, true, '{"lot_size": 1, "tick_size": 0.01}', NULL),
+(5, 'TSLA', 'US88160R1014', '88160R101', 'B616C79', 'Tesla Inc', 'equity', 2, 'USD', 'NASDAQ', 'US', 'Automotive', true, true, '{"lot_size": 1, "tick_size": 0.01}', NULL),
+(6, 'VOD.L', 'GB00BH4HKS39', NULL, 'BH4HKS3', 'Vodafone Group PLC', 'equity', 3, 'GBP', 'LSE', 'GB', 'Telecommunications', true, true, '{"lot_size": 1, "tick_size": 0.0001}', NULL),
+(7, '7203.T', 'JP3633400001', NULL, '6900643', 'Toyota Motor Corporation', 'equity', 3, 'JPY', 'TSE', 'JP', 'Automotive', true, true, '{"lot_size": 100, "tick_size": 1}', NULL),
+(8, 'SAP.DE', 'DE0007164600', NULL, '4846288', 'SAP SE', 'equity', 3, 'EUR', 'XETRA', 'DE', 'Technology', true, true, '{"lot_size": 1, "tick_size": 0.01}', NULL),
+(9, 'SPY', 'US78462F1030', '78462F103', 'B6YX2K7', 'SPDR S&P 500 ETF Trust', 'etf', 12, 'USD', 'NYSE', 'US', 'Index', true, true, '{"lot_size": 1, "tick_size": 0.01}', NULL),
+(10, 'QQQ', 'US46090E1038', '46090E103', 'BDQYPM0', 'Invesco QQQ Trust', 'etf', 12, 'USD', 'NASDAQ', 'US', 'Index', true, true, '{"lot_size": 1, "tick_size": 0.01}', NULL),
+(11, 'AAPL240315C00180000', NULL, NULL, NULL, 'AAPL Mar 2024 180 Call', 'option', 8, 'USD', 'CBOE', 'US', 'Derivatives', false, false, '{"lot_size": 1, "tick_size": 0.01, "contract_size": 100, "expiry": "2024-03-15"}', 1),
+(12, 'AAPL250117C00200000', NULL, NULL, NULL, 'AAPL Jan 2025 200 Call', 'option', 8, 'USD', 'CBOE', 'US', 'Derivatives', true, true, '{"lot_size": 1, "tick_size": 0.01, "contract_size": 100, "expiry": "2025-01-17"}', 1),
+(13, 'SPY250321P00450000', NULL, NULL, NULL, 'SPY Mar 2025 450 Put', 'option', 8, 'USD', 'CBOE', 'US', 'Derivatives', true, true, '{"lot_size": 1, "tick_size": 0.01, "contract_size": 100, "expiry": "2025-03-21"}', 9),
+(14, 'ESH25', NULL, NULL, NULL, 'E-mini S&P 500 Mar 2025', 'future', 9, 'USD', 'CME', 'US', 'Index', true, true, '{"lot_size": 1, "tick_size": 0.25, "contract_size": 50, "expiry": "2025-03-21"}', NULL),
+(15, 'CLJ25', NULL, NULL, NULL, 'Crude Oil Apr 2025', 'future', 9, 'USD', 'NYMEX', 'US', 'Commodities', true, true, '{"lot_size": 1, "tick_size": 0.01, "contract_size": 1000, "expiry": "2025-04-22"}', NULL),
+(16, 'TWTR', 'US90184L1026', '90184L102', 'B7TTC91', 'Twitter Inc', 'equity', 2, 'USD', 'NYSE', 'US', 'Technology', false, false, '{"lot_size": 1, "tick_size": 0.01}', NULL),
+(17, 'BTC-USD', NULL, NULL, NULL, 'Bitcoin USD', 'crypto', 11, 'USD', 'CRYPTO', NULL, 'Cryptocurrency', true, true, '{"lot_size": 1, "tick_size": 0.01}', NULL),
+(18, 'ETH-USD', NULL, NULL, NULL, 'Ethereum USD', 'crypto', 11, 'USD', 'CRYPTO', NULL, 'Cryptocurrency', true, true, '{"lot_size": 1, "tick_size": 0.01}', NULL),
+(19, 'US10Y', 'US912810TM53', '912810TM5', NULL, 'US Treasury 10Y Note', 'bond', 5, 'USD', 'OTC', 'US', 'Government', true, true, '{"lot_size": 1000, "tick_size": 0.001}', NULL),
+(20, 'AAPL-CORP-2029', 'US037833DT99', '037833DT9', NULL, 'Apple Inc 3.25% 2029', 'bond', 6, 'USD', 'OTC', 'US', 'Technology', true, true, '{"lot_size": 1000, "tick_size": 0.001}', NULL);
 INSERT INTO market_data (instrument_id, price_date, open_price, high_price, low_price, close_price, volume, vwap) VALUES
 (1, '2024-11-15', 225.50, 228.75, 224.00, 227.35, 58432100, 226.85),
 (1, '2024-11-14', 223.00, 226.50, 222.50, 225.50, 62145800, 224.75),
@@ -310,19 +316,20 @@ INSERT INTO market_data (instrument_id, price_date, open_price, high_price, low_
 (9, '2024-11-15', 592.50, 598.25, 591.00, 596.80, 78456300, 595.50),
 (17, '2024-11-15', 87500.00, 91250.00, 86000.00, 89750.00, 24567, 88500.00),
 (18, '2024-11-15', 3100.00, 3250.00, 3050.00, 3180.00, 156789, 3150.00);
-INSERT INTO trading_accounts (account_id, account_number, client_id, account_type, account_name, currency_code, status, margin_enabled, options_level) VALUES
-(2001, 'BRC-MAIN-001', 1001, 'corporate', 'Blackrock Main Trading', 'USD', 'active', true, 4),
-(2002, 'BRC-INTL-002', 1001, 'corporate', 'Blackrock International', 'USD', 'active', true, 4),
-(2003, 'MHF-PRIME-001', 1002, 'margin', 'Meridian Prime Account', 'USD', 'active', true, 3),
-(2004, 'TAM-JPY-001', 1003, 'corporate', 'Tokyo AM Yen Account', 'JPY', 'active', true, 2),
-(2005, 'TAM-USD-002', 1003, 'corporate', 'Tokyo AM Dollar Account', 'USD', 'active', true, 2),
-(2006, 'ATG-SUSP-001', 1004, 'margin', 'Alpha Trading Main', 'USD', 'suspended', true, 3),
-(2007, 'RET-SMITH-001', 1006, 'cash', 'John Smith Cash Account', 'USD', 'active', false, 1),
-(2008, 'RET-SMITH-002', 1006, 'margin', 'John Smith Margin', 'USD', 'active', true, 2),
-(2009, 'RET-SJW-001', 1007, 'margin', 'Sarah J-W Trading', 'USD', 'active', true, 2),
-(2010, 'QSS-PEND-001', 1008, 'corporate', 'QSS Pending Account', 'GBP', 'pending', false, NULL),
-(2011, 'CMM-001', 1009, 'omnibus', 'Citadel MM Omnibus', 'USD', 'active', true, 4),
-(2012, 'VEL-REST-001', 1010, 'margin', 'Velocity Restricted', 'USD', 'restricted', true, 2);
+INSERT INTO trading_accounts (account_id, account_number, client_code, account_type, account_name, currency_code, status, margin_enabled, options_level) VALUES
+-- COMPLEXITY: Using client_code strings instead of integer IDs
+(2001, 'BRC-MAIN-001', 'INST-001', 'corporate', 'Blackrock Main Trading', 'USD', 'active', true, 4),
+(2002, 'BRC-INTL-002', 'INST-001', 'corporate', 'Blackrock International', 'USD', 'active', true, 4),
+(2003, 'MHF-PRIME-001', 'INST-002', 'margin', 'Meridian Prime Account', 'USD', 'active', true, 3),
+(2004, 'TAM-JPY-001', 'INST-003', 'corporate', 'Tokyo AM Yen Account', 'JPY', 'active', true, 2),
+(2005, 'TAM-USD-002', 'INST-003', 'corporate', 'Tokyo AM Dollar Account', 'USD', 'active', true, 2),
+(2006, 'ATG-SUSP-001', 'INST-004', 'margin', 'Alpha Trading Main', 'USD', 'suspended', true, 3),
+(2007, 'RET-SMITH-001', 'RET-001', 'cash', 'John Smith Cash Account', 'USD', 'active', false, 1),
+(2008, 'RET-SMITH-002', 'RET-001', 'margin', 'John Smith Margin', 'USD', 'active', true, 2),
+(2009, 'RET-SJW-001', 'RET-002', 'margin', 'Sarah J-W Trading', 'USD', 'active', true, 2),
+(2010, 'QSS-PEND-001', 'INST-006', 'corporate', 'QSS Pending Account', 'GBP', 'pending', false, NULL),
+(2011, 'CMM-001', 'MM-001', 'omnibus', 'Citadel MM Omnibus', 'USD', 'active', true, 4),
+(2012, 'VEL-REST-001', 'INST-007', 'margin', 'Velocity Restricted', 'USD', 'restricted', true, 2);
 INSERT INTO exchange_rates (from_currency, to_currency, rate_date, rate, source) VALUES
 ('GBP', 'USD', '2024-11-15', 1.2685000000, 'reuters'),
 ('EUR', 'USD', '2024-11-15', 1.0542000000, 'reuters'),

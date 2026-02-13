@@ -28,41 +28,31 @@ def format_date(d):
     return None
 
 def parse_json_field(val):
-    if isinstance(val, dict):
-        return val
+    if isinstance(val, dict): return val
     if isinstance(val, str):
-        try:
-            return json.loads(val)
-        except (json.JSONDecodeError, ValueError):
-            return {}
+        try: return json.loads(val)
+        except: return {}
     return {}
 
 class TradingMigration:
     def __init__(self):
-        self.pg_conn = psycopg2.connect(
-            dbname="trading_platform",
-            user="postgres",
-            password="password",
-            host="localhost"
-        )
-        
+        self.pg_conn = psycopg2.connect(dbname="trading_platform", user="postgres", password="password", host="localhost")
         self.mongo_client = MongoClient("mongodb://localhost:27017/")
         self.db = self.mongo_client.trading_analytics
         self.collection = self.db.executed_orders
-        
         self.collection.delete_many({})
-        
         self.caches = {}
 
     def load_caches(self):
         cur = self.pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
         
+        # 1. Load Standard Tables
+        # Note: 'clients' is EXCLUDED here because we need special handling for history
         tables = [
-            ("regions", "region_id"),
+            ("regions", "region_id"), 
             ("client_tiers", "tier_id"),
-            ("asset_classes", "asset_class_id"),
-            ("clients", "client_id"),
-            ("trading_accounts", "account_id"),
+            ("asset_classes", "asset_class_id"), 
+            ("trading_accounts", "account_id"), 
             ("instruments", "instrument_id"),
             ("orders", "order_id")
         ]
@@ -71,50 +61,86 @@ class TradingMigration:
             cur.execute(f"SELECT * FROM {table}")
             self.caches[table] = {row[key]: dict(row) for row in cur.fetchall()}
             
+        # 2. CHALLENGE #2: Load Clients grouped by Client Code (SCD Type 2)
+        # We store a list of versions for each code: {'INST-001': [row_v1, row_v2]}
+        self.caches['clients_history'] = {}
+        cur.execute("SELECT * FROM clients")
+        for row in cur.fetchall():
+            code = row['client_code']
+            if code not in self.caches['clients_history']:
+                self.caches['clients_history'][code] = []
+            self.caches['clients_history'][code].append(dict(row))
+            
         cur.close()
+
+    def get_client_at_time(self, client_code, order_timestamp):
+        """
+        CHALLENGE #2: Temporal Join Logic.
+        Finds the client row where valid_from <= order_time < valid_to
+        """
+        versions = self.caches['clients_history'].get(client_code, [])
+        for v in versions:
+            start = v['valid_from']
+            end = v['valid_to']
+            
+            # Check if order happened after start date
+            if order_timestamp >= start:
+                # Check if order happened before end date (or if end date is null/active)
+                if end is None or order_timestamp < end:
+                    return v
+        return None
 
     def get_executions(self, order_id):
         cur = self.pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-        cur.execute("""
-            SELECT * FROM executions 
-            WHERE order_id = %s AND execution_type != 'bust'
-        """, (order_id,))
-        results = cur.fetchall()
-        cur.close()
-        return results
+        cur.execute("SELECT * FROM executions WHERE order_id = %s AND execution_type != 'bust'", (order_id,))
+        return cur.fetchall()
 
     def get_alerts(self, order_id):
         cur = self.pg_conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-        cur.execute("""
-            SELECT alert_type, severity, resolution_status, resolved_at 
-            FROM compliance_alerts WHERE order_id = %s
-        """, (order_id,))
-        results = cur.fetchall()
-        cur.close()
-        return results
+        cur.execute("SELECT alert_type as type, severity, resolution_status, resolved_at FROM compliance_alerts WHERE order_id = %s", (order_id,))
+        return cur.fetchall()
 
     def transform_order(self, order):
-        account = self.caches['trading_accounts'].get(order['account_id'], {})
-        client = self.caches['clients'].get(account.get('client_id'), {})
+        # --- CHALLENGE #2: RESOLVE CLIENT HISTORY ---
+        account = self.caches['trading_accounts'].get(order['account_id'])
+        if not account: return None # Should filter out, but good safety
         
-        if not account or not client:
-            return None
-
-        if account.get('account_status') == 'closed':
-            return None
+        # Link is now Account -> Client Code (String) -> Client History List
+        client_code = account['client_code']
+        # We must look up the client version ACTIVE at the moment the order was placed
+        client = self.get_client_at_time(client_code, order['placed_at'])
         
-        tier = self.caches['client_tiers'].get(client.get('tier_id'), {})
-        region = self.caches['regions'].get(client.get('region_id'), {})
+        if not client: return None
+        if client.get('account_status') == 'closed': return None
+        
+        # Resolve joins using the correct client version
+        tier = self.caches['client_tiers'].get(client['tier_id'], {})
+        region = self.caches['regions'].get(client['region_id'], {})
+        
         instrument = self.caches['instruments'].get(order['instrument_id'], {})
         asset_class = self.caches['asset_classes'].get(instrument.get('asset_class_id'), {})
 
+        # --- FINANCIAL CALCS ---
         qty = float(order['quantity'])
         filled = float(order['filled_quantity'])
         price = float(order['avg_fill_price'] or 0)
         
+        # --- CHALLENGE #1: POLYMORPHIC JSON PARSING ---
+        # Parse attributes for contract size
+        attrs = instrument.get('attributes')
+        if isinstance(attrs, str):
+            try: attrs = json.loads(attrs)
+            except: attrs = {}
+        elif not isinstance(attrs, dict):
+            attrs = {}
+
         is_derivative = instrument.get('instrument_type') in ('option', 'future')
-        multiplier = float(instrument.get('contract_size', 1.0)) if is_derivative else 1.0
         
+        if is_derivative:
+            multiplier = float(attrs.get('contract_size', 1.0))
+        else:
+            multiplier = 1.0
+            
         gross_value = filled * price * multiplier
 
         comm = float(order['commission_amount'] or 0)
@@ -129,6 +155,7 @@ class TradingMigration:
         rate = float(order['exchange_rate_to_usd'] or 1.0)
         net_value_usd = round(net_value * rate, 2)
         
+        # Aggregations
         execs = self.get_executions(order['order_id'])
         alerts = self.get_alerts(order['order_id'])
         
@@ -137,6 +164,7 @@ class TradingMigration:
             parent = self.caches['orders'].get(order['parent_order_id'])
             parent_ref = parent['order_reference'] if parent else None
         
+        # Construct Document
         return {
             "_id": order['order_reference'],
             "order_id": order['order_id'],
@@ -191,7 +219,8 @@ class TradingMigration:
             "execution_summary": {
                 "count": len(execs),
                 "venues": list(set(e['execution_venue'] for e in execs if e['execution_venue'])),
-                "total_filled": sum(float(e['quantity']) for e in execs)
+                "total_filled": sum(float(e['quantity']) for e in execs),
+                "executions": [dict(e) for e in execs] 
             },
             
             "compliance": {
@@ -199,7 +228,7 @@ class TradingMigration:
                 "notes": order['compliance_notes'],
                 "approved_by": order['approved_by'],
                 "alerts": [{
-                    "type": a['alert_type'], 
+                    "type": a['type'], 
                     "severity": a['severity'], 
                     "resolution_status": a['resolution_status'],
                     "resolved_at": format_timestamp(a['resolved_at'])
@@ -238,6 +267,11 @@ class TradingMigration:
                     "stop_price": float(order['stop_price']) if order['stop_price'] else None,
                     "avg_fill_price": float(order['avg_fill_price']) if order['avg_fill_price'] else None
                 }
+            },
+            "metadata": {
+                "migrated_at": datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%S.000Z'),
+                "source_system": "trading_platform",
+                **(order['metadata'] or {}) if order['metadata'] else {}
             }
         }
 

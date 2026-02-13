@@ -6,7 +6,7 @@ RUN apt-get update && apt-get install -y \
     wget gnupg curl supervisor sudo python3 tmux git python3-pip \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip3 install asciinema psycopg2-binary pymongo pytest python-dateutil pytz
+RUN pip3 install psycopg2-binary==2.9.9 pymongo==4.7.2 python-dateutil==2.9.0 pytz==2024.1
 
 RUN apt-get update && apt-get install -y postgresql-14 postgresql-client-14
 RUN echo "host all all 127.0.0.1/32 md5" >> /etc/postgresql/14/main/pg_hba.conf

@@ -15,6 +15,7 @@ Write a Python script (`/app/solution.py`) to migrate **executed orders** from P
    - Compliance Status is **not** `'rejected'`.
    - The associated Client Account is **not** `'closed'`.
    - The `_legacy_migrated` flag is `false`.
+   - These criteria yield exactly **20** qualifying orders from the source data.
 2. Denormalize the relational data into the Target Schema defined below.
 3. Compute financial metrics based on the Business Rules defined below.
 
@@ -58,7 +59,7 @@ Each document in `executed_orders` must have this structure.
     "base_currency": "String",
     "asset_class": {
       "code": "String",
-      "name": "String ",
+      "name": "String",
       "risk_weight": "Float"
     }
   },
@@ -135,3 +136,5 @@ Each document in `executed_orders` must have this structure.
   - Use `exchange_rate_to_usd` from the order. Default to `1.0` if `NULL`.
 - **Hierarchy:**
   - If `parent_order_id` is present, resolve to the parent's `order_reference` and store as `parent_order_reference` at the document root.
+- **Execution Aggregation:**
+  - Aggregate all non-bust executions (`execution_type != 'bust'`) for each order into the `execution_summary`.
