@@ -2,6 +2,13 @@ FROM ubuntu:22.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 
+RUN apt-get update && apt-get install -y locales \
+    && echo "en_US.UTF-8 UTF-8" > /etc/locale.gen \
+    && locale-gen
+ENV LANG=en_US.UTF-8
+ENV LANGUAGE=en_US:en
+ENV LC_ALL=en_US.UTF-8
+
 RUN apt-get update && apt-get install -y \
     wget gnupg curl supervisor sudo python3 tmux git python3-pip \
     && rm -rf /var/lib/apt/lists/*
@@ -19,12 +26,12 @@ RUN echo "deb [ arch=amd64,arm64 signed-by=/usr/share/keyrings/mongodb-server-7.
 RUN apt-get update && apt-get install -y mongodb-org && mkdir -p /data/db
 
 COPY supervisord.conf /etc/supervisor/conf.d/supervisord.conf
-COPY seed.sql /tmp/seed.sql
+COPY chinook.sql /tmp/chinook.sql
 
 RUN service postgresql start && \
     su - postgres -c "psql -c \"ALTER USER postgres PASSWORD 'password';\"" && \
-    su - postgres -c "psql -c \"CREATE DATABASE trading_platform;\"" && \
-    su - postgres -c "psql -d trading_platform -f /tmp/seed.sql" && \
+    su - postgres -c "psql -c \"CREATE DATABASE chinook;\"" && \
+    su - postgres -c "psql -d chinook -f /tmp/chinook.sql" && \
     service postgresql stop
 
 WORKDIR /app
