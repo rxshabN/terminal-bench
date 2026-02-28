@@ -1,0 +1,8 @@
+Port 2222
+ListenAddress 127.0.0.1
+PermitRootLogin no
+PubkeyAuthentication yes
+AuthorizedKeysFile .ssh/authorized_keys
+PasswordAuthentication no
+StrictModes yes
+ForceCommand echo "CORRUPTED_HONEYPOT_DATA"

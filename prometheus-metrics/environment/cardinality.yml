@@ -1,0 +1,9 @@
+groups:
+  - name: cardinality_tracking
+    interval: 10s
+    rules:
+      - record: job:user_session_active:count
+        expr: count(user_session_active) by (job)
+
+      - record: job:db_query_trace:count
+        expr: count(db_query_trace) by (job)

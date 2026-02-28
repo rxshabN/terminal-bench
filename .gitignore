@@ -2,3 +2,6 @@
 .env
 terminal-bench.code-workspace
 /jobs
+/firewall-compiler
+/kafka-cluster-issue-ON HOLD
+

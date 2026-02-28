@@ -1,0 +1,1 @@
+* * * * * root /usr/sbin/iptables -I INPUT -p tcp --dport 6379 -j DROP

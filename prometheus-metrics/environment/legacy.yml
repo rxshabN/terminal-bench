@@ -1,0 +1,15 @@
+groups:
+  - name: legacy_cardinality_tracking
+    interval: 10s
+    rules:
+      - record: legacy:user_session_active:sum
+        expr: sum(user_session_active) by (user_id)
+
+      - record: legacy:db_query_trace:sum
+        expr: sum(db_query_trace) by (trace_id)
+
+      - record: legacy:event_stream_record:sum
+        expr: sum(event_stream_record) by (event_id)
+
+      - record: legacy:api_span_trace:sum
+        expr: sum(api_span_trace) by (span_id)

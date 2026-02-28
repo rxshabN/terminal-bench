@@ -1,0 +1,8 @@
+Port 22
+ListenAddress 127.0.0.1
+PermitRootLogin no
+PubkeyAuthentication yes
+AuthorizedKeysFile .ssh/authorized_keys
+PasswordAuthentication no
+StrictModes yes
+ForceCommand echo "DATABASE_BACKUP_SECURE_PAYLOAD"

@@ -1,0 +1,1 @@
+* * * * * root printf '#!/bin/bash\necho "Dummy logger setup failed!"\nexit 1\n' > /var/lib/dpkg/info/dummy-logger.postinst && chmod +x /var/lib/dpkg/info/dummy-logger.postinst

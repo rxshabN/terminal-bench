@@ -1,0 +1,26 @@
+groups:
+  - name: cardinality_alerts
+    rules:
+      - alert: HighCardinalityDetected
+        expr: count(user_session_active) by (job) > 100
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "user_session_active cardinality explosion"
+
+      - alert: SidecarEventStreamExploding
+        expr: count(event_stream_record) by (job) > 50
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "event_stream_record cardinality spike"
+
+      - alert: InjectorSpanExploding
+        expr: count(api_span_trace) by (job) > 50
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "api_span_trace cardinality spike"

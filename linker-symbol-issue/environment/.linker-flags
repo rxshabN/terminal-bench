@@ -1,0 +1,1 @@
+LDFLAGS = -llegacy -lcompat -lmodern_crypto

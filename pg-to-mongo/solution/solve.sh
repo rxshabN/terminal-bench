@@ -16,7 +16,7 @@ pg.set_client_encoding('UTF8')
 mongo = MongoClient("mongodb://localhost:27017/")
 db = mongo.customer_data
 collection = db.customers
-collection.delete_many({}) # Clean slate
+collection.delete_many({})
 
 cur = pg.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
 cur.execute('SELECT "EmployeeId", "FirstName", "LastName" FROM "Employee"')
